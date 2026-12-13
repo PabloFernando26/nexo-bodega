@@ -1,5 +1,7 @@
 # Nexo Bodega
 
+[![Pruebas](https://github.com/PabloFernando26/nexo-bodega/actions/workflows/ci.yml/badge.svg)](https://github.com/PabloFernando26/nexo-bodega/actions/workflows/ci.yml)
+
 Sistema de gestión de inventario para una bodega pequeña o mediana. Permite identificar un producto por **código de barras o SKU**, escanearlo una sola vez y registrar una cantidad completa (por ejemplo, 120 unidades). El proyecto está diseñado como una pieza de portafolio: funciona, tiene pruebas y no necesita instalar paquetes.
 
 ## Funcionalidades
