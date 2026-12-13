@@ -62,9 +62,30 @@ function createStore(filename, { seed = false } = {}) {
       reference TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, username TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','manager','operator')),
+      active INTEGER NOT NULL DEFAULT 1, failed_attempts INTEGER NOT NULL DEFAULT 0,
+      locked_until TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS audit_log (
+      id INTEGER PRIMARY KEY, actor_user_id INTEGER REFERENCES users(id),
+      action TEXT NOT NULL, entity TEXT NOT NULL, entity_id INTEGER,
+      detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
     CREATE INDEX IF NOT EXISTS idx_movements_product_date ON movements(product_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_movements_date ON movements(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_audit_date ON audit_log(created_at DESC);
   `);
+  if (!db.prepare('PRAGMA table_info(movements)').all().some(column => column.name === 'actor_user_id')) {
+    db.exec('ALTER TABLE movements ADD COLUMN actor_user_id INTEGER REFERENCES users(id)');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_movements_actor_date ON movements(actor_user_id, created_at DESC)');
 
   const transaction = fn => {
     db.exec('BEGIN IMMEDIATE');
@@ -143,7 +164,7 @@ function createStore(filename, { seed = false } = {}) {
     return getProduct(product.id);
   }
 
-  function recordMovement(input) {
+  function recordMovement(input, actorId = null) {
     const type = String(input.type ?? '');
     if (!['inbound','outbound','adjustment','transfer'].includes(type)) throw new AppError('Tipo de movimiento inválido.');
     const productId = integer(input.product_id, 'El producto', 1);
@@ -177,22 +198,25 @@ function createStore(filename, { seed = false } = {}) {
       setBalance(productId, sourceId ?? destinationId, after);
       if (type === 'transfer') setBalance(productId, destinationId, destAfter);
       const recordedQuantity = type === 'adjustment' ? Math.abs(after - before) : quantity;
-      const result = db.prepare(`INSERT INTO movements(type,product_id,source_location_id,destination_location_id,quantity,previous_quantity,new_quantity,destination_previous,destination_new,reference,note)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(type, productId, sourceId, destinationId, recordedQuantity, before, after, destBefore, destAfter, reference, note);
+      const result = db.prepare(`INSERT INTO movements(type,product_id,source_location_id,destination_location_id,quantity,previous_quantity,new_quantity,destination_previous,destination_new,reference,note,actor_user_id)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(type, productId, sourceId, destinationId, recordedQuantity, before, after, destBefore, destAfter, reference, note, actorId);
       return getMovement(Number(result.lastInsertRowid));
     });
   }
   const movementQuery = `SELECT m.*, p.name AS product_name, p.sku, p.barcode, p.unit,
-    src.name AS source_name, dest.name AS destination_name
+    src.name AS source_name, dest.name AS destination_name,
+    COALESCE(u.name,'Sistema / demo') AS actor_name, u.role AS actor_role
     FROM movements m JOIN products p ON p.id=m.product_id
     LEFT JOIN locations src ON src.id=m.source_location_id
-    LEFT JOIN locations dest ON dest.id=m.destination_location_id`;
+    LEFT JOIN locations dest ON dest.id=m.destination_location_id
+    LEFT JOIN users u ON u.id=m.actor_user_id`;
   function getMovement(id) { return db.prepare(`${movementQuery} WHERE m.id=?`).get(id); }
-  function listMovements({ type = '', search = '', limit = 100 } = {}) {
+  function listMovements({ type = '', search = '', limit = 100, actorId = null } = {}) {
     const q = `%${String(search).trim()}%`;
     const validType = ['inbound','outbound','adjustment','transfer'].includes(type) ? type : '';
-    return db.prepare(`${movementQuery} WHERE (?='' OR m.type=?) AND (p.name LIKE ? OR p.sku LIKE ? OR p.barcode LIKE ? OR m.reference LIKE ?)
-      ORDER BY m.id DESC LIMIT ?`).all(validType,validType,q,q,q,q,Math.min(Math.max(Number(limit) || 100,1),500));
+    return db.prepare(`${movementQuery} WHERE (?='' OR m.type=?) AND (? IS NULL OR m.actor_user_id=?)
+      AND (p.name LIKE ? OR p.sku LIKE ? OR p.barcode LIKE ? OR m.reference LIKE ? OR u.name LIKE ?)
+      ORDER BY m.id DESC LIMIT ?`).all(validType,validType,actorId,actorId,q,q,q,q,q,Math.min(Math.max(Number(limit) || 100,1),500));
   }
 
   function insights() {
@@ -208,24 +232,38 @@ function createStore(filename, { seed = false } = {}) {
       return { ...p, daily_outflow: Math.round(daily * 100) / 100, days_left, suggested_order, level };
     });
   }
-  function overview() {
+  function overview(actorId = null, recentActorId = null) {
     const items = insights();
-    const recent = listMovements({ limit: 7 });
+    const recent = listMovements({ limit: 7, actorId: recentActorId });
     const daily = db.prepare(`SELECT date(created_at) AS day, COUNT(*) AS operations,
       COALESCE(SUM(CASE WHEN type='inbound' THEN quantity ELSE 0 END),0) AS inbound,
       COALESCE(SUM(CASE WHEN type='outbound' THEN quantity ELSE 0 END),0) AS outbound
       FROM movements WHERE created_at >= date('now','-6 days') GROUP BY date(created_at) ORDER BY day`).all();
+    const period = db.prepare(`SELECT type, COUNT(*) AS operations, COALESCE(SUM(quantity),0) AS units
+      FROM movements WHERE created_at >= datetime('now','-30 days') GROUP BY type`).all();
+    const activity = db.prepare(`SELECT COALESCE(u.name,'Sistema / demo') AS actor_name, COUNT(*) AS operations,
+      COALESCE(SUM(CASE WHEN m.type='inbound' THEN m.quantity ELSE 0 END),0) AS inbound_units,
+      COALESCE(SUM(CASE WHEN m.type='outbound' THEN m.quantity ELSE 0 END),0) AS outbound_units
+      FROM movements m LEFT JOIN users u ON u.id=m.actor_user_id
+      WHERE m.created_at >= datetime('now','-30 days') GROUP BY m.actor_user_id ORDER BY operations DESC LIMIT 8`).all();
+    const top_outbound = db.prepare(`SELECT p.name, p.sku, SUM(m.quantity) AS units FROM movements m
+      JOIN products p ON p.id=m.product_id WHERE m.type='outbound' AND m.created_at >= datetime('now','-30 days')
+      GROUP BY m.product_id ORDER BY units DESC LIMIT 5`).all();
     return {
       metrics: {
         products: items.length,
         units: items.reduce((sum,p) => sum + p.total_stock, 0),
         inventory_value_cents: items.reduce((sum,p) => sum + p.total_stock * p.cost_cents, 0),
         alerts: items.filter(p => p.level !== 'ok').length,
-        movements_today: db.prepare("SELECT COUNT(*) AS n FROM movements WHERE date(created_at)=date('now')").get().n
+        movements_today: db.prepare("SELECT COUNT(*) AS n FROM movements WHERE date(created_at)=date('now')").get().n,
+        my_movements_today: actorId ? db.prepare("SELECT COUNT(*) AS n FROM movements WHERE actor_user_id=? AND date(created_at)=date('now')").get(actorId).n : 0
       },
       alerts: items.filter(p => p.level !== 'ok').sort((a,b) => (a.days_left ?? 999) - (b.days_left ?? 999)).slice(0,6),
       daily,
-      recent
+      recent,
+      period,
+      activity,
+      top_outbound
     };
   }
 
