@@ -1,0 +1,11 @@
+{
+  "name": "nexo-bodega",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sistema de gestión de bodega con trazabilidad e inventario inteligente",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22.13.0" }
+}

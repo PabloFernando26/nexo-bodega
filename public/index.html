@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1534">
+  <meta name="description" content="Nexo Bodega: inventario, códigos de barras y movimientos con trazabilidad.">
+  <title>Nexo Bodega · Gestión de inventario</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Menú principal">
+      <a href="#resumen" class="brand" aria-label="Nexo Bodega, inicio"><span class="brand-mark"><span></span><span></span><span></span><span></span></span><span class="brand-copy"><strong>Nexo</strong><small>BODEGA</small></span></a>
+      <div class="workspace-label">ESPACIO DE TRABAJO</div>
+      <nav class="nav" id="mainNav">
+        <a href="#resumen" data-view="resumen" class="nav-link active"><span class="nav-icon">▦</span>Resumen</a>
+        <a href="#productos" data-view="productos" class="nav-link"><span class="nav-icon">▣</span>Productos</a>
+        <a href="#movimientos" data-view="movimientos" class="nav-link"><span class="nav-icon">⇄</span>Movimientos</a>
+        <a href="#alertas" data-view="alertas" class="nav-link"><span class="nav-icon">◈</span>Alertas <span id="navAlertCount" class="nav-count" hidden>0</span></a>
+        <a href="#reportes" data-view="reportes" class="nav-link"><span class="nav-icon">▥</span>Reportes</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="demo-note"><span class="demo-dot"></span><div><strong>Modo demostración</strong><small>Datos locales en SQLite</small></div></div>
+        <div class="sidebar-caption">Nexo Bodega · v1.0</div>
+      </div>
+    </aside>
+    <div class="main-area">
+      <header class="topbar"><div class="breadcrumb">OPERACIONES <span>/</span> <strong id="breadcrumbCurrent">Resumen</strong></div><div class="top-actions"><span class="live-pill"><span></span> Sistema activo</span><span class="avatar" aria-label="Operador">OP</span></div></header>
+      <main id="content" tabindex="-1"></main>
+    </div>
+  </div>
+  <div id="modalRoot"></div>
+  <div id="toastRegion" role="status" aria-live="polite"></div>
+</body>
+</html>
