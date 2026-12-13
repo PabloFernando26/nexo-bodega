@@ -21,6 +21,14 @@ Sistema de gestión de inventario para una bodega pequeña o mediana. Permite id
 
 Requiere **Node.js 22.13 o superior**. No requiere `npm install`.
 
+Si Windows PowerShell muestra **“node no se reconoce”**, instala la versión LTS con WinGet:
+
+```powershell
+winget install --id OpenJS.NodeJS.LTS --exact --source winget
+```
+
+Cierra PowerShell y abre una ventana nueva para que se actualice `PATH`. Comprueba la instalación con `node --version` y, dentro de la carpeta del proyecto, ejecuta `node src/server.js`. También puedes usar el [instalador oficial de Node.js](https://nodejs.org/en/download/) si WinGet no está disponible.
+
 ```bash
 node src/server.js
 ```
